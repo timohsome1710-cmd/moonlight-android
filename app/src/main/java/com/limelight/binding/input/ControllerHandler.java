@@ -1074,9 +1074,16 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
     }
 
+    // Moonlight CM: CouchMode's touch controls are up, so player 1 must exist even with no physical pad
+    private volatile boolean couchControls;
+
+    public void setCouchControls(boolean on) {
+        couchControls = on;
+    }
+
     private short getActiveControllerMask() {
         if (prefConfig.multiController) {
-            return (short)(currentControllers | initialControllers | (prefConfig.onscreenController ? 1 : 0));
+            return (short)(currentControllers | initialControllers | (prefConfig.onscreenController || couchControls ? 1 : 0));
         }
         else {
             // Only Player 1 is active with multi-controller disabled

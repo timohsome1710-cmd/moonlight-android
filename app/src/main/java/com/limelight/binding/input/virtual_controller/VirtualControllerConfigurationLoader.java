@@ -350,6 +350,120 @@ public class VirtualControllerConfigurationLoader {
         controller.setOpacity(config.oscOpacity);
     }
 
+    // ---------------------------------------------------------------- Moonlight CM: CouchMode touch controls
+
+    private static final int EID_COUCH_KEYBOARD = 40;
+    private static final int EID_COUCH_HIDE = 41;
+    private static final int EID_COUCH_QUICK = 42;
+
+    /** A button that runs something on the phone instead of pressing a controller button. */
+    private static DigitalButton createActionButton(final int elementId, final int glyph, final Runnable action,
+                                                    final VirtualController controller, final Context context) {
+        DigitalButton button = new DigitalButton(controller, elementId, 9, context);
+        button.setGlyph(glyph);
+        button.addDigitalButtonListener(new DigitalButton.DigitalButtonListener() {
+            @Override public void onClick() { }
+            @Override public void onLongClick() { }
+            @Override public void onRelease() { action.run(); }
+        });
+        return button;
+    }
+
+    /**
+     * "•••": Steam's quick access menu, which Steam opens for Guide held with A. Guide goes down first and A
+     * a moment later, so Steam sees a chord rather than the Guide button alone.
+     */
+    private static DigitalButton createQuickAccessButton(final VirtualController controller, final Context context) {
+        DigitalButton button = new DigitalButton(controller, EID_COUCH_QUICK, 10, context);
+        button.setGlyph(CouchStyle.GLYPH_DOTS);
+        final Runnable pressA = new Runnable() {
+            @Override public void run() {
+                controller.getControllerInputContext().inputMap |= ControllerPacket.A_FLAG;
+                controller.sendControllerInputContext();
+            }
+        };
+        button.addDigitalButtonListener(new DigitalButton.DigitalButtonListener() {
+            @Override public void onClick() {
+                controller.getControllerInputContext().inputMap |= ControllerPacket.SPECIAL_BUTTON_FLAG;
+                controller.sendControllerInputContext();
+                controller.getHandler().postDelayed(pressA, 60);
+            }
+            @Override public void onLongClick() { }
+            @Override public void onRelease() {
+                controller.getHandler().removeCallbacks(pressA);
+                controller.getControllerInputContext().inputMap &= ~(ControllerPacket.SPECIAL_BUTTON_FLAG | ControllerPacket.A_FLAG);
+                controller.sendControllerInputContext();
+            }
+        });
+        return button;
+    }
+
+    /** Adds an element given its centre and size, as fractions of the screen height. */
+    private static void place(VirtualController controller, VirtualControllerElement e, float cx, float cy, float w, float h, int unit) {
+        int pw = (int) (w * unit), ph = (int) (h * unit);
+        controller.addElement(e, (int) (cx - pw / 2f), (int) (cy - ph / 2f), pw, ph);
+    }
+
+    /**
+     * CouchMode's touch controls, laid out like a handheld's on-screen pad: L2 L1 / R1 R2 pills along the
+     * top, the D-pad on the left, A B X Y on the right, and along the bottom − (hide the controls), the
+     * keyboard, STEAM (Guide), View, Menu and ••• (Steam's quick access). The sticks are optional.
+     * Positions are fractions of the screen height, measured from the nearer side, so they fit any width.
+     */
+    public static void createCouchLayout(final VirtualController controller, final Context context, boolean sticks) {
+        DisplayMetrics screen = context.getResources().getDisplayMetrics();
+        final int u = Math.min(screen.heightPixels, screen.widthPixels);
+        final int w = Math.max(screen.heightPixels, screen.widthPixels);
+        final CouchStyle.Actions actions = controller.getCouchActions();
+
+        // shoulder pills
+        float pillW = 0.167f, pillH = 0.065f, pillY = 0.107f * u;
+        place(controller, createLeftTrigger(1, "L2", -1, controller, context), 0.245f * u, pillY, pillW, pillH, u);
+        place(controller, createDigitalButton(VirtualControllerElement.EID_LB, ControllerPacket.LB_FLAG, 0, 1, "L1", -1, controller, context),
+                0.454f * u, pillY, pillW, pillH, u);
+        place(controller, createDigitalButton(VirtualControllerElement.EID_RB, ControllerPacket.RB_FLAG, 0, 1, "R1", -1, controller, context),
+                w - 0.346f * u, pillY, pillW, pillH, u);
+        place(controller, createRightTrigger(1, "R2", -1, controller, context), w - 0.135f * u, pillY, pillW, pillH, u);
+
+        // D-pad
+        place(controller, createDigitalPad(controller, context), 0.355f * u, 0.383f * u, 0.32f, 0.32f, u);
+
+        // face buttons: Y on top, X left, B right, A below
+        float d = 0.117f;
+        place(controller, createDigitalButton(VirtualControllerElement.EID_Y, ControllerPacket.Y_FLAG, 0, 1, "Y", -1, controller, context),
+                w - 0.251f * u, 0.275f * u, d, d, u);
+        place(controller, createDigitalButton(VirtualControllerElement.EID_X, ControllerPacket.X_FLAG, 0, 1, "X", -1, controller, context),
+                w - 0.357f * u, 0.382f * u, d, d, u);
+        place(controller, createDigitalButton(VirtualControllerElement.EID_B, ControllerPacket.B_FLAG, 0, 1, "B", -1, controller, context),
+                w - 0.145f * u, 0.382f * u, d, d, u);
+        place(controller, createDigitalButton(VirtualControllerElement.EID_A, ControllerPacket.A_FLAG, 0, 1, "A", -1, controller, context),
+                w - 0.251f * u, 0.489f * u, d, d, u);
+
+        // sticks (off unless asked for): beside the D-pad and below the face buttons
+        if (sticks) {
+            place(controller, createLeftStick(controller, context), 0.72f * u, 0.64f * u, 0.27f, 0.27f, u);
+            place(controller, createRightStick(controller, context), w - 0.62f * u, 0.70f * u, 0.27f, 0.27f, u);
+        }
+
+        // bottom row
+        float rowY = 0.944f * u;
+        place(controller, createActionButton(EID_COUCH_HIDE, CouchStyle.GLYPH_MINUS, new Runnable() {
+            @Override public void run() { if (actions != null) actions.hide(); }
+        }, controller, context), 0.206f * u, 0.905f * u, 0.102f, 0.102f, u);
+        place(controller, createActionButton(EID_COUCH_KEYBOARD, CouchStyle.GLYPH_KEYBOARD, new Runnable() {
+            @Override public void run() { if (actions != null) actions.keyboard(); }
+        }, controller, context), 0.31f * u, rowY, 0.078f, 0.078f, u);
+        place(controller, createDigitalButton(VirtualControllerElement.EID_GDB, ControllerPacket.SPECIAL_BUTTON_FLAG, 0, 2, "STEAM", -1, controller, context),
+                0.52f * u, rowY, 0.112f, 0.048f, u);
+        DigitalButton view = createDigitalButton(VirtualControllerElement.EID_BACK, ControllerPacket.BACK_FLAG, 0, 2, "", -1, controller, context);
+        view.setGlyph(CouchStyle.GLYPH_VIEW);
+        place(controller, view, w / 2f - 0.155f * u, rowY, 0.078f, 0.048f, u);
+        DigitalButton menu = createDigitalButton(VirtualControllerElement.EID_START, ControllerPacket.PLAY_FLAG, 0, 3, "", -1, controller, context);
+        menu.setGlyph(CouchStyle.GLYPH_MENU);
+        place(controller, menu, w / 2f + 0.155f * u, rowY, 0.078f, 0.048f, u);
+        place(controller, createQuickAccessButton(controller, context), w - 0.413f * u, rowY, 0.112f, 0.048f, u);
+    }
+
     public static void saveProfile(final VirtualController controller,
                                    final Context context) {
         SharedPreferences.Editor prefEditor = context.getSharedPreferences(OSC_PREFERENCE, Activity.MODE_PRIVATE).edit();

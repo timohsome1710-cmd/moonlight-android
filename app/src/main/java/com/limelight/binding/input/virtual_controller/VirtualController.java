@@ -58,8 +58,35 @@ public class VirtualController {
     private Button buttonConfigure = null;
 
     private List<VirtualControllerElement> elements = new ArrayList<>();
+    private final CouchStyle.Actions couchActions; // non-null: CouchMode's touch controls
+    private boolean couchSticks;
+    private int couchOpacity = 70;
+
+    public boolean isCouch() {
+        return couchActions != null;
+    }
+
+    CouchStyle.Actions getCouchActions() {
+        return couchActions;
+    }
+
+    /** CouchMode controls: add the two analog sticks (takes effect on the next refreshLayout). */
+    public void setCouchSticks(boolean on) {
+        couchSticks = on;
+    }
 
     public VirtualController(final ControllerHandler controllerHandler, FrameLayout layout, final Context context) {
+        this(controllerHandler, layout, context, null);
+    }
+
+    /**
+     * Moonlight CM: the CouchMode panel's touch controls (troubleshooting, shown from the panel), drawn in
+     * CouchMode's look and laid out like a handheld: shoulder pills, D-pad, face buttons and a bottom row.
+     * They have no edit mode of their own and don't touch Moonlight's saved on-screen controller layout.
+     */
+    public VirtualController(final ControllerHandler controllerHandler, FrameLayout layout, final Context context,
+                             CouchStyle.Actions couchActions) {
+        this.couchActions = couchActions;
         this.controllerHandler = controllerHandler;
         this.frame_layout = layout;
         this.context = context;
@@ -128,6 +155,14 @@ public class VirtualController {
     }
 
     public void setOpacity(int opacity) {
+        if (isCouch()) {
+            // CouchMode controls fade as a whole (fill, outline and labels alike)
+            couchOpacity = Math.max(10, Math.min(100, opacity));
+            for (VirtualControllerElement element : elements) {
+                element.setAlpha(couchOpacity / 100f);
+            }
+            return;
+        }
         for (VirtualControllerElement element : elements) {
             element.setOpacity(opacity);
         }
@@ -154,6 +189,12 @@ public class VirtualController {
 
     public void refreshLayout() {
         removeElements();
+
+        if (isCouch()) {
+            VirtualControllerConfigurationLoader.createCouchLayout(this, context, couchSticks);
+            setOpacity(couchOpacity);
+            return;
+        }
 
         DisplayMetrics screen = context.getResources().getDisplayMetrics();
 

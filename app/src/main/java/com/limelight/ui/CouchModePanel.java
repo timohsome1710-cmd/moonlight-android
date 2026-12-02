@@ -65,7 +65,9 @@ public class CouchModePanel {
     private static final String COUCHMODE_APP = "com.couchmode.remote";
     private static final String SHARE_ACTION = "com.couchmode.remote.action.SHARE_LINK";
     private static final String PAGE_ASSET = "couchmode_panel.html";
-    private static final int ACCENT = 0xFFF5A524, PANEL = 0xF71B1B1D, INK = 0xFFF2F2EF, DIM = 0xFF9B9CA1, RAISE = 0xFF2C2C2F;
+    // CouchMode's look: amber, a cream card, near-black text
+    private static final int ACCENT = 0xFFF2B035, PANEL = 0xFAF4F1EC, INK = 0xFF1A1714, DIM = 0xFF6C665F, RAISE = 0xFFFFFFFF;
+    private static final String FONT_ASSET = "couchmode_jakarta.woff2";
     private static final int SCRIM = 0x55000000;
     private static final long HANDLE_DIM_DELAY = 3500;
 
@@ -93,6 +95,29 @@ public class CouchModePanel {
     private volatile boolean pageHoldsTouch;
     /** The Keyboard tile was tapped: bring up the phone keyboard once the panel is out of the way. */
     private boolean keyboardAfterClose;
+
+    /** The stream's touch controls, which the panel can show for troubleshooting. */
+    public interface ControlsHost {
+        boolean shown();
+        void show(boolean on, int opacity, boolean sticks);
+        void opacity(int opacity);
+    }
+    private ControlsHost controlsHost;
+
+    public void setControlsHost(ControlsHost h) { controlsHost = h; }
+
+    /** The controls' own − button hid them. */
+    public void controlsHidden() {
+        Toast.makeText(activity, "Touch controls hidden. Bring them back from the CouchMode panel.", Toast.LENGTH_SHORT).show();
+    }
+
+    /** Keeps the panel (and its handle) above anything added to the stream later. */
+    public void bringToFront() {
+        if (root != null) root.bringToFront();
+    }
+
+    private int controlsOpacity() { return prefs.getInt("oscOpacity", 70); }
+    private boolean controlsSticks() { return prefs.getBoolean("oscSticks", false); }
 
     /** Told where CouchMode plays the stream's sound now ("laptop" or "phone"), as the panel learns it. */
     public interface SoundListener { void onSound(String effective); }
@@ -558,6 +583,16 @@ public class CouchModePanel {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
                 return true; // the panel never navigates away
             }
+
+            // The page's font ships with Moonlight CM, so the panel looks right with any CouchMode version.
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
+                if (req.getUrl() != null && req.getUrl().getPath() != null && req.getUrl().getPath().endsWith("/jakarta.woff2")) {
+                    try {
+                        return new android.webkit.WebResourceResponse("font/woff2", null, activity.getAssets().open(FONT_ASSET));
+                    } catch (Exception ignored) { }
+                }
+                return null;
+            }
         });
         drawer.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
@@ -585,6 +620,41 @@ public class CouchModePanel {
             activity.runOnUiThread(new Runnable() {
                 @Override public void run() { if (soundListener != null && effective != null) soundListener.onSound(effective); }
             });
+        }
+
+        /** The touch controls: {"available","on","opacity","sticks"}. */
+        @JavascriptInterface public String controls() {
+            ControlsHost h = controlsHost;
+            return "{\"available\":" + (h != null) + ",\"on\":" + (h != null && h.shown())
+                    + ",\"opacity\":" + controlsOpacity() + ",\"sticks\":" + controlsSticks() + "}";
+        }
+
+        @JavascriptInterface public void setControls(final boolean on) {
+            activity.runOnUiThread(new Runnable() { @Override public void run() {
+                if (controlsHost != null) controlsHost.show(on, controlsOpacity(), controlsSticks());
+            } });
+        }
+
+        @JavascriptInterface public void setControlsOpacity(final int pct) {
+            final int v = Math.max(10, Math.min(100, pct));
+            prefs.edit().putInt("oscOpacity", v).apply();
+            activity.runOnUiThread(new Runnable() { @Override public void run() {
+                if (controlsHost != null) controlsHost.opacity(v);
+            } });
+        }
+
+        @JavascriptInterface public void setControlsSticks(final boolean on) {
+            prefs.edit().putBoolean("oscSticks", on).apply();
+            activity.runOnUiThread(new Runnable() { @Override public void run() {
+                if (controlsHost != null && controlsHost.shown()) controlsHost.show(true, controlsOpacity(), on);
+            } });
+        }
+
+        /** The panel's colours (the Look picker), kept here so they survive a new laptop address. */
+        @JavascriptInterface public String look() { return prefs.getString("look", "light"); }
+
+        @JavascriptInterface public void setLook(String id) {
+            if (id != null && id.matches("[a-z]{1,16}")) prefs.edit().putString("look", id).apply();
         }
 
         @JavascriptInterface public void linkRejected() {

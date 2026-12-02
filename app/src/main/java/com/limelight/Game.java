@@ -116,6 +116,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private ControllerHandler controllerHandler;
     private KeyboardTranslator keyboardTranslator;
     private VirtualController virtualController;
+    private VirtualController couchControls; // Moonlight CM: the CouchMode panel's touch controls (troubleshooting)
+    private TextView keyboardClose;           // Moonlight CM: the × that closes the phone keyboard
+    private long keyboardAskedAt;
+    private boolean keyboardSeen;
 
     private PreferenceConfiguration prefConfig;
     private SharedPreferences tombstonePrefs;
@@ -328,6 +332,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             });
             couchPanel.setSoundListener(new CouchModePanel.SoundListener() {
                 @Override public void onSound(String effective) { couchModeSoundChanged(effective); }
+            });
+            couchPanel.setControlsHost(new CouchModePanel.ControlsHost() {
+                @Override public boolean shown() { return couchControls != null; }
+                @Override public void show(boolean on, int opacity, boolean sticks) { setCouchControls(on, opacity, sticks); }
+                @Override public void opacity(int opacity) { if (couchControls != null) couchControls.setOpacity(opacity); }
             });
             couchPanel.attach((ViewGroup) findViewById(android.R.id.content));
         }
@@ -621,6 +630,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             // Refresh layout of OSC for possible new screen size
             virtualController.refreshLayout();
         }
+        if (couchControls != null) {
+            couchControls.refreshLayout();
+        }
 
         // Hide on-screen overlays in PiP mode
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -629,6 +641,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 if (virtualController != null) {
                     virtualController.hide();
+                }
+                if (couchControls != null) {
+                    couchControls.hide();
                 }
 
                 performanceOverlayView.setVisibility(View.GONE);
@@ -645,7 +660,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 // Restore overlays to previous state when leaving PiP
 
-                if (virtualController != null) {
+                if (couchControls != null) {
+                    couchControls.show();
+                } else if (virtualController != null) {
                     virtualController.show();
                 }
 
@@ -1582,6 +1599,137 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         LimeLog.info("Toggling keyboard overlay");
         InputMethodManager inputManager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         inputManager.toggleSoftInput(0, 0);
+        showKeyboardClose();
+    }
+
+    // ---------------------------------------------------------------- Moonlight CM: closing the keyboard
+
+    /**
+     * A round × in the top-right corner while the phone keyboard is up. Back can't close the keyboard
+     * during a stream (it goes to the PC), so this is the way out. It goes away by itself once the
+     * keyboard is gone, however that happened.
+     */
+    private void showKeyboardClose() {
+        ViewGroup content = (ViewGroup) findViewById(android.R.id.content);
+        if (content == null) return;
+        if (keyboardClose == null) {
+            float dp = getResources().getDisplayMetrics().density;
+            keyboardClose = new TextView(this);
+            keyboardClose.setText("\u2715");
+            keyboardClose.setTextColor(0xFFF7F4EF);
+            keyboardClose.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17);
+            keyboardClose.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            keyboardClose.setGravity(android.view.Gravity.CENTER);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            bg.setColor(0xE61A1714);
+            bg.setStroke((int) (1.5f * dp), 0x55FFFFFF);
+            keyboardClose.setBackground(bg);
+            keyboardClose.setContentDescription("Close the keyboard");
+            keyboardClose.setFocusable(false);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) keyboardClose.setElevation(6 * dp);
+            keyboardClose.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { hideKeyboard(); }
+            });
+            int size = (int) (44 * dp);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size, android.view.Gravity.TOP | android.view.Gravity.END);
+            lp.topMargin = (int) (12 * dp);
+            lp.rightMargin = (int) (16 * dp);
+            keyboardClose.setLayoutParams(lp);
+        }
+        if (keyboardClose.getParent() == null) content.addView(keyboardClose);
+        keyboardClose.bringToFront();
+        keyboardClose.setVisibility(View.VISIBLE);
+        keyboardAskedAt = System.currentTimeMillis();
+        keyboardSeen = false;
+        keyboardClose.removeCallbacks(keyboardWatch);
+        keyboardClose.postDelayed(keyboardWatch, 400);
+    }
+
+    private final Runnable keyboardWatch = new Runnable() {
+        @Override public void run() {
+            if (keyboardClose == null || keyboardClose.getVisibility() != View.VISIBLE) return;
+            Boolean up = keyboardUp();
+            if (up == null) {
+                // can't tell on this Android version: keep the × for a while, it's harmless
+                if (System.currentTimeMillis() - keyboardAskedAt > 60000) removeKeyboardClose();
+                else keyboardClose.postDelayed(this, 1000);
+                return;
+            }
+            if (up) keyboardSeen = true;
+            // gone after it was seen, or never came up (the toggle closed it instead)
+            if ((!up && keyboardSeen) || (!up && System.currentTimeMillis() - keyboardAskedAt > 2500)) {
+                removeKeyboardClose();
+                return;
+            }
+            keyboardClose.postDelayed(this, 400);
+        }
+    };
+
+    /** Whether the phone keyboard is showing, or null when this Android version can't say. */
+    private Boolean keyboardUp() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            android.view.WindowInsets wi = getWindow().getDecorView().getRootWindowInsets();
+            return wi != null && wi.isVisible(android.view.WindowInsets.Type.ime());
+        }
+        return null;
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        View decor = getWindow().getDecorView();
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(decor.getWindowToken(), 0);
+            if (streamView != null) imm.hideSoftInputFromWindow(streamView.getWindowToken(), 0);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && getWindow().getInsetsController() != null) {
+            getWindow().getInsetsController().hide(android.view.WindowInsets.Type.ime());
+        }
+        removeKeyboardClose();
+        if (streamView != null) streamView.requestFocus();
+    }
+
+    private void removeKeyboardClose() {
+        if (keyboardClose == null) return;
+        keyboardClose.removeCallbacks(keyboardWatch);
+        keyboardClose.setVisibility(View.GONE);
+    }
+
+    // ---------------------------------------------------------------- Moonlight CM: touch controls
+
+    /** Shows or removes the CouchMode panel's touch controls. Moonlight's own controller steps aside meanwhile. */
+    private void setCouchControls(boolean on, int opacity, boolean sticks) {
+        if (controllerHandler == null || streamView == null) return;
+        if (on) {
+            if (couchControls == null) {
+                couchControls = new VirtualController(controllerHandler, (FrameLayout) streamView.getParent(), this,
+                        new com.limelight.binding.input.virtual_controller.CouchStyle.Actions() {
+                            @Override public void keyboard() { toggleKeyboard(); }
+                            @Override public void hide() {
+                                // after this touch is done: the button that was tapped is part of what goes away
+                                streamView.post(new Runnable() {
+                                    @Override public void run() {
+                                        setCouchControls(false, 0, false);
+                                        if (couchPanel != null) couchPanel.controlsHidden();
+                                    }
+                                });
+                            }
+                        });
+            }
+            controllerHandler.setCouchControls(true);
+            couchControls.setCouchSticks(sticks);
+            couchControls.setOpacity(opacity);
+            couchControls.refreshLayout();
+            couchControls.show();
+            if (virtualController != null) virtualController.hide();
+            if (couchPanel != null) couchPanel.bringToFront();
+        } else if (couchControls != null) {
+            couchControls.removeElements();
+            couchControls = null;
+            controllerHandler.reportOscState(0, (short) 0, (short) 0, (short) 0, (short) 0, (byte) 0, (byte) 0); // nothing left held
+            controllerHandler.setCouchControls(false);
+            if (virtualController != null && !isHidingOverlays) virtualController.show();
+        }
     }
 
     private byte getLiTouchTypeFromEvent(MotionEvent event) {

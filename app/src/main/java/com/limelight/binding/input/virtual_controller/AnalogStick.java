@@ -219,6 +219,14 @@ public class AnalogStick extends VirtualControllerElement {
 
     @Override
     protected void onElementDraw(Canvas canvas) {
+        if (virtualController.isCouch()) {
+            boolean moved = stick_state != STICK_STATE.NO_MOVEMENT;
+            CouchStyle.drawStick(canvas, getWidth(), getHeight(), radius_complete, radius_analog_stick,
+                    moved ? position_stick_x : getWidth() / 2f, moved ? position_stick_y : getHeight() / 2f,
+                    moved);
+            return;
+        }
+
         // set transparent background
         canvas.drawColor(Color.TRANSPARENT);
 

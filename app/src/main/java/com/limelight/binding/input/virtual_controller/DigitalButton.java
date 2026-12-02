@@ -44,6 +44,7 @@ public class DigitalButton extends VirtualControllerElement {
     private List<DigitalButtonListener> listeners = new ArrayList<>();
     private String text = "";
     private int icon = -1;
+    private int glyph = CouchStyle.GLYPH_NONE; // Moonlight CM: drawn symbol for CouchMode's touch controls
     private long timerLongClickTimeout = 3000;
     private final Runnable longClickRunnable = new Runnable() {
         @Override
@@ -133,8 +134,18 @@ public class DigitalButton extends VirtualControllerElement {
         invalidate();
     }
 
+    void setGlyph(int glyph) {
+        this.glyph = glyph;
+        invalidate();
+    }
+
     @Override
     protected void onElementDraw(Canvas canvas) {
+        if (virtualController.isCouch()) {
+            CouchStyle.drawButton(canvas, getWidth(), getHeight(), text, glyph, isPressed());
+            return;
+        }
+
         // set transparent background
         canvas.drawColor(Color.TRANSPARENT);
 

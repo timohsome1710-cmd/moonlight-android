@@ -36,6 +36,13 @@ public class DigitalPad extends VirtualControllerElement {
 
     @Override
     protected void onElementDraw(Canvas canvas) {
+        if (virtualController.isCouch()) {
+            CouchStyle.drawPad(canvas, getWidth(), getHeight(),
+                    (direction & DIGITAL_PAD_DIRECTION_LEFT) > 0, (direction & DIGITAL_PAD_DIRECTION_UP) > 0,
+                    (direction & DIGITAL_PAD_DIRECTION_RIGHT) > 0, (direction & DIGITAL_PAD_DIRECTION_DOWN) > 0);
+            return;
+        }
+
         // set transparent background
         canvas.drawColor(Color.TRANSPARENT);
 
