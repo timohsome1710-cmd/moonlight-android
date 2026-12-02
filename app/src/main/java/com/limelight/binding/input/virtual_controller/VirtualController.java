@@ -87,6 +87,7 @@ public class VirtualController {
     public VirtualController(final ControllerHandler controllerHandler, FrameLayout layout, final Context context,
                              CouchStyle.Actions couchActions) {
         this.couchActions = couchActions;
+        if (couchActions != null) CouchStyle.init(context);
         this.controllerHandler = controllerHandler;
         this.frame_layout = layout;
         this.context = context;
@@ -156,10 +157,12 @@ public class VirtualController {
 
     public void setOpacity(int opacity) {
         if (isCouch()) {
-            // CouchMode controls fade as a whole (fill, outline and labels alike)
+            // CouchMode controls: the shapes fade, the labels stay readable (see CouchStyle)
             couchOpacity = Math.max(10, Math.min(100, opacity));
+            CouchStyle.setOpacity(couchOpacity);
             for (VirtualControllerElement element : elements) {
-                element.setAlpha(couchOpacity / 100f);
+                element.setAlpha(1f);
+                element.invalidate();
             }
             return;
         }

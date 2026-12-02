@@ -93,17 +93,15 @@
     transition: background .12s, transform .12s;
   }
   .tile:active:not(:disabled) { transform: scale(.96); background: var(--press); }
-  .tile .ti { width: 30px; height: 30px; margin-bottom: 3px; border-radius: 10px; background: var(--soft); color: var(--soft-ink); display: grid; place-items: center; }
-  .tile .ti svg { width: 18px; height: 18px; }
+  .tile .ti { margin-bottom: 4px; color: var(--soft-ink); }
+  .tile .ti svg { width: 24px; height: 24px; }
   .tile .t { max-width: 100%; font-size: 11.5px; font-weight: 700; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile .s { max-width: 100%; font-size: 10px; line-height: 1.15; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile.on { background: var(--accent); color: var(--on-accent); }
   .tile.on:active:not(:disabled) { background: #e3a22a; }
-  .tile.on .ti { background: rgba(26, 23, 20, .1); color: var(--on-accent); }
+  .tile.on .ti { color: var(--on-accent); }
   .tile.on .s { color: rgba(26, 23, 20, .7); }
-  .tile.dark { background: var(--deep); color: var(--deep-ink); }
-  .tile.dark .ti { background: rgba(255, 255, 255, .1); color: #ff7a6e; }
-  .tile.dark .s { color: var(--deep-dim); }
+  .tile.red .ti, .tile.red .t { color: var(--bad); }
   .tile .more { position: absolute; top: 9px; right: 10px; width: 5px; height: 5px; border-right: 1.5px solid currentColor; border-top: 1.5px solid currentColor; transform: rotate(45deg); opacity: .35; }
   .tile.busy { opacity: .55; }
 
@@ -145,12 +143,21 @@
   .vol-mute:active { background: var(--press); }
   .vol.muted .vol-mute { background: var(--solid); color: var(--solid-ink); }
   .vol-name { margin: 5px 3px 0; font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
-  .mode { height: 62px; min-width: 0; padding: 0 3px; border-radius: 18px; background: var(--card); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; font-size: 11.5px; font-weight: 700; text-align: center; }
-  .mode span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mode i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
-  .mode.on { background: var(--accent); color: var(--on-accent); }
-  .modes + .list { margin-top: 8px; }
+  /* Legion: a card with the mode now, chips to change it */
+  .status { display: flex; align-items: center; gap: 12px; padding: 13px; border-radius: 18px; background: var(--card); }
+  .status .badge { flex: none; width: 48px; height: 48px; border-radius: 15px; background: var(--mb, var(--chip)); color: var(--mc, var(--dim)); display: grid; place-items: center; }
+  .status .badge svg { width: 26px; height: 26px; }
+  .status .txt { min-width: 0; }
+  .status .kick { display: block; font-size: 9.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+  .status .big { display: block; font-size: 21px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status .sub { display: block; font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+  .chips button { height: 38px; min-width: 0; padding: 0 4px; border-radius: 999px; background: var(--chip); display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12.5px; font-weight: 700; }
+  .chips button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chips button i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+  .chips button:active:not(:disabled) { background: var(--press); }
+  .chips button.on { background: var(--solid); color: var(--solid-ink); }
+  .chips + .list { margin-top: 8px; }
 
   /* Settings: touch controls and the look */
   .slide { padding: 10px 12px 12px; }
@@ -293,7 +300,8 @@
     <!-- Legion -->
     <section class="pane" data-pane="legion" hidden>
       <div class="head"><h2>Legion mode</h2></div>
-      <div class="modes" id="modes"></div>
+      <div class="status" id="legionNow"><span class="badge" id="legionBadge"></span><span class="txt"><span class="kick">Now</span><span class="big" id="legionName">–</span><span class="sub" id="legionSub"></span></span></div>
+      <div class="chips" id="modes"></div>
       <div class="list">
         <button class="row" id="legionAuto" role="switch" aria-checked="false"><span class="name"><b>Performance while streaming</b><span>Switches back when you stop</span></span><span class="switch"><i></i></span></button>
       </div>
@@ -361,7 +369,12 @@
   var state = null, busy = false, shown = true, pollTimer = null, statsTimer = null, failures = 0, confirmAction = null;
   var current = 'tools', backTo = 'tools', lastSound = '';
   var vol = { pct: null, muted: false, touchedAt: 0, sending: false, pending: false, dragging: false };
-  var MODES = { 1: { name: 'Quiet', color: '#4ea8ff' }, 2: { name: 'Balanced', color: '#9aa3ad' }, 3: { name: 'Performance', color: '#ff6b6b' } };
+  // Legion modes: name, chip name, what it does, dot colour, icon, and the badge colours (light / dark looks)
+  var MODES = {
+    1: { name: 'Quiet', chip: 'Quiet', sub: 'Cool and silent, less power', color: '#4ea8ff', icon: 'leaf', light: ['#e3f0fe', '#2f7fd6'], dark: ['rgba(78, 168, 255, .16)', '#6fb6ff'] },
+    2: { name: 'Balanced', chip: 'Balanced', sub: 'Everyday use', color: '#9aa3ad', icon: 'scale', light: ['#eef0f2', '#68717c'], dark: ['rgba(154, 163, 173, .16)', '#b5bcc4'] },
+    3: { name: 'Performance', chip: 'Perform.', sub: 'Full power, fans louder', color: '#ff6b6b', icon: 'bolt', light: ['#fde3df', '#c83b2f'], dark: ['rgba(255, 107, 107, .16)', '#ff8278'] }
+  };
   var TICK = '<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
   var ICONS = {
     screen: '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8 20h8M12 16.5V20"/><path d="M4 4l16 13"/>',
@@ -373,7 +386,10 @@
     osc: '<rect x="2.5" y="7" width="19" height="11" rx="4"/><path d="M7.5 11v3M6 12.5h3"/><path d="M15.5 11.5h.01M17.5 13.5h.01"/>',
     bt: '<path d="m7 7 10 10-5 4V3l5 4L7 17"/>',
     sunshine: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/>',
-    off: '<path d="M12 3v8"/><path d="M6.3 6.9a8 8 0 1 0 11.4 0"/>'
+    off: '<path d="M12 3v8"/><path d="M6.3 6.9a8 8 0 1 0 11.4 0"/>',
+    leaf: '<path d="M5 19c0-8 5-13 14-14 0 9-5 14-13 14z"/><path d="M5 19 13 11"/>',
+    scale: '<path d="M12 4v16M6 20h12"/><path d="M5 8h14"/><path d="m5 8-2.5 6a3 3 0 0 0 5 0z"/><path d="m19 8-2.5 6a3 3 0 0 0 5 0z"/>',
+    bolt: '<path d="M13.5 2 5 13.5h6L9.5 22 19 9.5h-6z"/>'
   };
 
   function app() { return window.MoonlightCM || null; }
@@ -448,7 +464,7 @@
   });
 
   // --------------------------------------------------------------- render
-  function svg(path) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + path + '</svg>'; }
+  function svg(path, w) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (w || 1.9) + '" stroke-linecap="round" stroke-linejoin="round">' + path + '</svg>'; }
   function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function setHtml(el, html) { if (el.getAttribute('data-html') !== html) { el.innerHTML = html; el.setAttribute('data-html', html); } }
 
@@ -474,18 +490,18 @@
       { id: 'screen', t: 'Screen off', s: s.screenOff ? 'Laptop dark' : 'Laptop', on: !!s.screenOff },
       { id: 'sound', t: 'Sound', s: soundName, tab: 'sound' },
       { id: 'res', t: 'Resolution', s: d.current ? d.current.replace('x', '×') : '–', tab: 'display' },
-      { id: 'legion', t: 'Legion mode', s: lg.state === 'ok' ? (MODES[lg.mode] || {}).name || 'Custom' : 'Off', tab: 'legion', hide: !legionAvailable(s) },
+      { id: 'legion', t: 'Legion', s: lg.state === 'ok' ? (MODES[lg.mode] || {}).name || 'Custom' : 'Off', tab: 'legion', hide: !legionAvailable(s) },
       // Moonlight CM's touch controls (troubleshooting) take Keep awake's place; Keep awake stays under Power.
       { id: 'osc', t: 'Controls', s: osc && osc.on ? 'On screen' : 'Hidden', on: !!(osc && osc.on), local: true, hide: !(osc && osc.available) },
       { id: 'awake', t: 'Keep awake', s: s.keepAwake ? 'On' : 'Off', on: !!s.keepAwake, hide: !!(osc && osc.available) },
       { id: 'bt', t: 'Bluetooth', s: radioOf(bt) === 'on' ? connectedName(bt) : radioOf(bt) === 'off' ? 'Off' : '–', tab: 'bt', hide: !btAvailable(s) },
       { id: 'sunshine', t: su && su.name || 'Sunshine', s: su && su.state === 'restarting' ? 'Restarting…' : 'Restart', hide: !su || !su.installed, busy: su && su.state === 'restarting' },
-      { id: 'off', t: 'Turn off', s: 'Laptop', dark: true }
+      { id: 'off', t: 'Turn off', s: 'Laptop', red: true }
     ];
     var html = '';
     list.forEach(function (x) {
       if (x.hide) return;
-      html += '<button class="tile' + (x.on ? ' on' : '') + (x.dark ? ' dark' : '') + (x.busy ? ' busy' : '') + '" data-tool="' + x.id + '"' + ((busy && !x.local) || x.busy ? ' disabled' : '') + '>'
+      html += '<button class="tile' + (x.on ? ' on' : '') + (x.red ? ' red' : '') + (x.busy ? ' busy' : '') + '" data-tool="' + x.id + '"' + ((busy && !x.local) || x.busy ? ' disabled' : '') + '>'
         + (x.tab ? '<i class="more"></i>' : '') + '<span class="ti">' + svg(ICONS[x.id]) + '</span><span class="t">' + esc(x.t) + '</span><span class="s">' + esc(x.s) + '</span></button>';
     });
     setHtml($('grid'), html);
@@ -566,9 +582,18 @@
   function renderLegion(s) {
     var lg = s.legion || {};
     var avail = lg.state === 'ok';
+    // the card: the mode now, with its own colour and icon
+    var now = avail ? MODES[lg.mode] : null;
+    var dark = document.documentElement.style.colorScheme === 'dark';
+    var badge = $('legionBadge');
+    badge.style.setProperty('--mb', now ? now[dark ? 'dark' : 'light'][0] : '');
+    badge.style.setProperty('--mc', now ? now[dark ? 'dark' : 'light'][1] : '');
+    setHtml(badge, svg(ICONS[now ? now.icon : 'legion'], 2));
+    $('legionName').textContent = now ? now.name : avail ? 'Custom' : 'Off';
+    $('legionSub').textContent = now ? now.sub : avail ? 'Set on the laptop' : 'Legion controls aren\'t on';
     setHtml($('modes'), (lg.modes || [1, 2, 3]).map(function (m) {
-      var md = MODES[m] || { name: 'Mode ' + m, color: '#888' };
-      return '<button class="mode' + (avail && lg.mode === m ? ' on' : '') + '" data-mode="' + m + '" style="--c:' + md.color + '"' + (busy || !avail ? ' disabled' : '') + '><i></i><span>' + md.name + '</span></button>';
+      var md = MODES[m] || { name: 'Mode ' + m, chip: 'Mode ' + m, color: '#888' };
+      return '<button class="' + (avail && lg.mode === m ? 'on' : '') + '" data-mode="' + m + '" style="--c:' + md.color + '" aria-label="' + md.name + '"' + (busy || !avail ? ' disabled' : '') + '><i></i><span>' + md.chip + '</span></button>';
     }).join(''));
     $('legionAuto').setAttribute('aria-checked', lg.auto ? 'true' : 'false'); $('legionAuto').disabled = busy;
     $('legionNote').textContent = !avail ? (lg.state === 'needsAdmin' ? 'Needs Legion controls: on the laptop, tray icon → Legion mode → Turn on Legion controls.' : 'Not available on this laptop.')
@@ -786,6 +811,7 @@
     cmLookNow = cmLook(b.getAttribute('data-look'));
     var m = app(); if (m && m.setLook) m.setLook(cmLookNow.id);
     renderSettings();
+    if (state) renderLegion(state); // the mode badge has light and dark colours
   });
 
   // --------------------------------------------------------------- Moonlight's own numbers
