@@ -225,7 +225,7 @@
     r.colorScheme = dark ? 'dark' : 'light';
     return t;
   }
-  var cmLookNow = cmLook((function () { try { return window.MoonlightCM && MoonlightCM.look ? MoonlightCM.look() : 'light'; } catch (e) { return 'light'; } })());
+  var cmLookNow = cmLook((function () { try { var b = window.MoonlightCM || window.CouchModeTouchpad; return b && b.look ? b.look() : 'light'; } catch (e) { return 'light'; } })());
 </script>
 </head>
 <body>
@@ -252,7 +252,7 @@
       <div class="band">
         <div class="stats">
           <div class="stat"><span class="k">Network</span><span class="v" id="statNet">–</span></div>
-          <div class="stat"><span class="k">Frame rate</span><span class="v" id="statFps">–</span></div>
+          <div class="stat"><span class="k" id="statFpsK">Frame rate</span><span class="v" id="statFps">–</span></div>
           <div class="stat"><span class="k" id="statLaptopK">Laptop</span><span class="v" id="statLaptop">–</span></div>
         </div>
       </div>
@@ -334,9 +334,19 @@
       <p class="note" id="powerNote"></p>
     </section>
 
-    <!-- Settings (Moonlight CM's own: touch controls and the look) -->
+    <!-- Settings (Moonlight CM's own: touch controls and the look; the CouchMode app's: its touchpad) -->
     <section class="pane" data-pane="settings" hidden>
       <div class="head"><h2>Settings</h2></div>
+      <div id="tpBox" hidden>
+        <p class="label" style="margin-top:2px">Touchpad</p>
+        <div class="list">
+          <div class="row slide" style="display:block">
+            <div class="slide-top"><b>Pointer speed</b><span id="tpPct">100%</span></div>
+            <input type="range" id="tpSpeed" min="50" max="250" step="10" value="100" aria-label="Pointer speed">
+          </div>
+          <button class="row" id="tpNatural" role="switch" aria-checked="true"><span class="name"><b>Natural scrolling</b><span>The page follows your fingers</span></span><span class="switch"><i></i></span></button>
+        </div>
+      </div>
       <div id="oscBox">
         <p class="label" style="margin-top:2px">Touch controls</p>
         <div class="list">
@@ -392,7 +402,10 @@
     bolt: '<path d="M13.5 2 5 13.5h6L9.5 22 19 9.5h-6z"/>'
   };
 
-  function app() { return window.MoonlightCM || null; }
+  // Moonlight CM during a stream, or the CouchMode app's touchpad screen (no stream numbers or touch controls there).
+  function app() { return window.MoonlightCM || window.CouchModeTouchpad || null; }
+  var TOUCHPAD = !window.MoonlightCM && !!window.CouchModeTouchpad;
+  var lastRtt = null; // on the touchpad: how long CouchMode takes to answer, as the network figure
 
   function request(method, path) {
     var ctrl = window.AbortController ? new AbortController() : null;
@@ -412,7 +425,9 @@
   function poll() {
     clearTimeout(pollTimer);
     if (!shown) return;
+    var t0 = Date.now(), warm = state !== null; // the first answer also sets up the connection: not counted
     request('GET', 'api/status').then(function (s) {
+      if (warm) lastRtt = Date.now() - t0;
       state = s; failures = 0; render();
     }).catch(function (e) {
       if (rejected(e)) return;
@@ -526,6 +541,13 @@
     } else {
       lv.textContent = s.streaming ? (s.paused ? 'Paused' : 'Streaming') : 'Idle';
       lv.className = 'v plain';
+    }
+    if (TOUCHPAD) {
+      // No stream here: the Legion mode (or whether a stream runs) takes the frame rate's place.
+      var lg = s.legion || {}, md = MODES[lg.mode];
+      $('statFpsK').textContent = legionAvailable(s) ? 'Legion' : 'Stream';
+      $('statFps').textContent = legionAvailable(s) ? (lg.state === 'ok' ? (md ? md.chip : 'Custom') : 'Off') : (s.streaming ? 'Live' : 'Idle');
+      $('statFps').className = 'v plain';
     }
     tiles(s);
     var tn = '';
@@ -771,6 +793,12 @@
       $('oscSticks').setAttribute('aria-checked', c.sticks ? 'true' : 'false');
       if (!oscDragging) setOpacityUi(c.opacity);
     }
+    var tp = touchpadPrefs();
+    $('tpBox').hidden = !tp;
+    if (tp) {
+      $('tpNatural').setAttribute('aria-checked', tp.natural ? 'true' : 'false');
+      if (!tpDragging) setSpeedUi(tp.speed);
+    }
     var html = '';
     CM_LOOKS.forEach(function (t) {
       var on = t.id === cmLookNow.id, dark = t.id !== 'light';
@@ -806,6 +834,38 @@
       oscSendTimer = setTimeout(function () { var m = app(); if (m && m.setControlsOpacity) m.setControlsOpacity(v); }, 30);
     });
   })();
+  // The CouchMode app's touchpad: pointer speed and scrolling direction.
+  function touchpadPrefs() {
+    var m = app();
+    if (!m || !m.touchpad) return null;
+    try { return JSON.parse(m.touchpad()); } catch (e) { return null; }
+  }
+  var tpDragging = false, tpSendTimer = null;
+  function setSpeedUi(v) {
+    $('tpSpeed').value = v;
+    $('tpSpeed').style.setProperty('--p', ((v - 50) / 200 * 100) + '%');
+    $('tpPct').textContent = v + '%';
+  }
+  $('tpNatural').addEventListener('click', function () {
+    var m = app(), tp = touchpadPrefs(); if (!m || !tp) return;
+    m.setTouchpadNatural(!tp.natural);
+    setTimeout(renderSettings, 100);
+  });
+  (function () {
+    var el = $('tpSpeed');
+    function hold(on) { var m = app(); if (m && m.holdTouch) m.holdTouch(on); }
+    el.addEventListener('pointerdown', function () { tpDragging = true; hold(true); });
+    function end() { if (!tpDragging) return; tpDragging = false; hold(false); }
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('input', function () {
+      var v = parseInt(el.value, 10);
+      setSpeedUi(v);
+      clearTimeout(tpSendTimer);
+      tpSendTimer = setTimeout(function () { var m = app(); if (m && m.setTouchpadSpeed) m.setTouchpadSpeed(v); }, 60);
+    });
+  })();
+
   $('swatches').addEventListener('click', function (e) {
     var b = e.target.closest('[data-look]'); if (!b) return;
     cmLookNow = cmLook(b.getAttribute('data-look'));
@@ -825,6 +885,11 @@
   function stats() {
     clearTimeout(statsTimer);
     if (!shown) return;
+    if (TOUCHPAD) {
+      grade($('statNet'), failures ? null : lastRtt, ' ms', 30, 60, false);
+      statsTimer = setTimeout(stats, 1000);
+      return;
+    }
     var m = app(), st = null;
     try { st = m && m.stats ? JSON.parse(m.stats()) : null; } catch (e) { st = null; }
     grade($('statNet'), st ? st.rtt : null, ' ms', 30, 60, false);
