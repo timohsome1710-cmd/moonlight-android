@@ -402,10 +402,11 @@
     bolt: '<path d="M13.5 2 5 13.5h6L9.5 22 19 9.5h-6z"/>'
   };
 
-  // Moonlight CM during a stream, or the CouchMode app's touchpad screen (no stream numbers or touch controls there).
+  // Moonlight CM during a stream, or the CouchMode app's touchpad screen (same calls; no stream there, so
+  // the network figure is how long CouchMode takes to answer, and the frame rate is the laptop's game's).
   function app() { return window.MoonlightCM || window.CouchModeTouchpad || null; }
   var TOUCHPAD = !window.MoonlightCM && !!window.CouchModeTouchpad;
-  var lastRtt = null; // on the touchpad: how long CouchMode takes to answer, as the network figure
+  var lastRtt = null, fpsBusy = false, fpsWhy = '';
 
   function request(method, path) {
     var ctrl = window.AbortController ? new AbortController() : null;
@@ -542,15 +543,9 @@
       lv.textContent = s.streaming ? (s.paused ? 'Paused' : 'Streaming') : 'Idle';
       lv.className = 'v plain';
     }
-    if (TOUCHPAD) {
-      // No stream here: the Legion mode (or whether a stream runs) takes the frame rate's place.
-      var lg = s.legion || {}, md = MODES[lg.mode];
-      $('statFpsK').textContent = legionAvailable(s) ? 'Legion' : 'Stream';
-      $('statFps').textContent = legionAvailable(s) ? (lg.state === 'ok' ? (md ? md.chip : 'Custom') : 'Off') : (s.streaming ? 'Live' : 'Idle');
-      $('statFps').className = 'v plain';
-    }
     tiles(s);
     var tn = '';
+    if (TOUCHPAD && fpsWhy === 'admin') tn = 'Frame rate: CouchMode on the laptop needs to run as admin (as for the Legion controls).';
     if (s.audio && s.audio.pinned && s.audio.effective === 'laptop') tn = 'Sunshine holds the sound on the phone for this stream. Start the stream again to switch.';
     $('toolsNote').textContent = tn;
     renderSound(s); renderDisplay(s); renderLegion(s); renderBt(s); renderPower(s); renderSettings();
@@ -887,6 +882,7 @@
     if (!shown) return;
     if (TOUCHPAD) {
       grade($('statNet'), failures ? null : lastRtt, ' ms', 30, 60, false);
+      fps();
       statsTimer = setTimeout(stats, 1000);
       return;
     }
@@ -895,6 +891,24 @@
     grade($('statNet'), st ? st.rtt : null, ' ms', 30, 60, false);
     grade($('statFps'), st ? st.fps : null, ' fps', 55, 40, true);
     statsTimer = setTimeout(stats, 1000);
+  }
+
+  // The touchpad: the frame rate of the game in front on the laptop (CouchMode 1.28; older ones answer 404,
+  // which here only means "no figure", not a rejected link).
+  function fps() {
+    if (fpsBusy) return;
+    fpsBusy = true;
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var t = setTimeout(function () { if (ctrl) ctrl.abort(); }, 2500);
+    fetch('api/fps', { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+      .then(function (j) {
+        grade($('statFps'), j.fps == null ? null : j.fps, ' fps', 55, 40, true);
+        var why = j.why || '';
+        if (why !== fpsWhy) { fpsWhy = why; if (state) render(); }
+      })
+      .catch(function () { grade($('statFps'), null, ' fps', 55, 40, true); })
+      .then(function () { clearTimeout(t); fpsBusy = false; });
   }
 
   // Moonlight CM calls these when the panel slides in and out, so nothing polls while it's hidden.
