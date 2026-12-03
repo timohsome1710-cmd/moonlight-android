@@ -543,7 +543,10 @@
     }
     tiles(s);
     var tn = '';
-    if (TOUCHPAD && fpsWhy === 'admin') tn = 'Frame rate: CouchMode on the laptop needs to run as admin (as for the Legion controls).';
+    // The touchpad's network and frame rate figures come from CouchMode 1.29: say so instead of just "–".
+    var ver = String(s.version || '0').split('.'), older = (+ver[0] || 0) * 1000 + (+ver[1] || 0) < 1029;
+    if (TOUCHPAD && older) tn = 'Network and Frame rate need CouchMode 1.29 on the laptop (it has ' + (s.version || 'an older one') + '). Replace CouchMode.exe there and start it again.';
+    else if (TOUCHPAD && fpsWhy === 'admin') tn = 'Frame rate: CouchMode on the laptop needs to run as admin (as for the Legion controls).';
     else if (TOUCHPAD && fpsWhy && fpsWhy !== 'no frames') tn = 'Frame rate isn\'t available on this laptop (' + fpsWhy + ').';
     if (s.audio && s.audio.pinned && s.audio.effective === 'laptop') tn = 'Sunshine holds the sound on the phone for this stream. Start the stream again to switch.';
     $('toolsNote').textContent = tn;
