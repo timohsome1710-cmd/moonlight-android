@@ -402,11 +402,11 @@
     bolt: '<path d="M13.5 2 5 13.5h6L9.5 22 19 9.5h-6z"/>'
   };
 
-  // Moonlight CM during a stream, or the CouchMode app's touchpad screen (same calls; no stream there, so
-  // the network figure is how long CouchMode takes to answer, and the frame rate is the laptop's game's).
+  // Moonlight CM during a stream, or the CouchMode app's touchpad screen (same calls: the network figure is
+  // a UDP round trip in both; with no stream on the touchpad, the frame rate is the laptop's game's).
   function app() { return window.MoonlightCM || window.CouchModeTouchpad || null; }
   var TOUCHPAD = !window.MoonlightCM && !!window.CouchModeTouchpad;
-  var lastRtt = null, fpsBusy = false, fpsWhy = '';
+  var fpsBusy = false, fpsWhy = '';
 
   function request(method, path) {
     var ctrl = window.AbortController ? new AbortController() : null;
@@ -426,9 +426,7 @@
   function poll() {
     clearTimeout(pollTimer);
     if (!shown) return;
-    var t0 = Date.now(), warm = state !== null; // the first answer also sets up the connection: not counted
     request('GET', 'api/status').then(function (s) {
-      if (warm) lastRtt = Date.now() - t0;
       state = s; failures = 0; render();
     }).catch(function (e) {
       if (rejected(e)) return;
@@ -546,6 +544,7 @@
     tiles(s);
     var tn = '';
     if (TOUCHPAD && fpsWhy === 'admin') tn = 'Frame rate: CouchMode on the laptop needs to run as admin (as for the Legion controls).';
+    else if (TOUCHPAD && fpsWhy && fpsWhy !== 'no frames') tn = 'Frame rate isn\'t available on this laptop (' + fpsWhy + ').';
     if (s.audio && s.audio.pinned && s.audio.effective === 'laptop') tn = 'Sunshine holds the sound on the phone for this stream. Start the stream again to switch.';
     $('toolsNote').textContent = tn;
     renderSound(s); renderDisplay(s); renderLegion(s); renderBt(s); renderPower(s); renderSettings();
@@ -880,13 +879,14 @@
   function stats() {
     clearTimeout(statsTimer);
     if (!shown) return;
+    var m = app(), st = null;
     if (TOUCHPAD) {
-      grade($('statNet'), failures ? null : lastRtt, ' ms', 30, 60, false);
+      try { st = m && m.stats ? JSON.parse(m.stats()) : null; } catch (e) { st = null; }
+      grade($('statNet'), st ? st.rtt : null, ' ms', 30, 60, false);
       fps();
       statsTimer = setTimeout(stats, 1000);
       return;
     }
-    var m = app(), st = null;
     try { st = m && m.stats ? JSON.parse(m.stats()) : null; } catch (e) { st = null; }
     grade($('statNet'), st ? st.rtt : null, ' ms', 30, 60, false);
     grade($('statFps'), st ? st.fps : null, ' fps', 55, 40, true);
